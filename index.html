@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dirizhabl Air 12.13</title>
+    <script src="https://unpkg.com/peerjs@1.4.7/dist/peerjs.min.js"></script>
+    <style>
+        :root {
+            --primary: #0088cc;
+            --bg: #f0f4f8;
+            --white: #ffffff;
+            --radius-lg: 30px;
+            --radius-md: 18px;
+            --shadow: 0 10px 30px rgba(0,0,0,0.08);
+        }
+
+        body, html { margin: 0; height: 100%; font-family: 'Segoe UI', sans-serif; background: var(--bg); overflow: hidden; }
+
+        /* КОНТЕЙНЕР ДЛЯ УВЕДОМЛЕНИЙ (TOASTS) */
+        #toast-container {
+            position: fixed; top: 20px; right: 20px;
+            z-index: 9999; display: flex; flex-direction: column; gap: 10px;
+        }
+        .toast {
+            background: white; padding: 15px 25px; border-radius: var(--radius-md);
+            box-shadow: 0 5px 20px rgba(0,0,0,0.15); border-left: 5px solid var(--primary);
+            min-width: 280px; transform: translateX(150%); transition: transform 0.4s cubic-bezier(0.68, -0.55, 0.265, 1.55);
+            font-weight: 500; color: #333;
+        }
+        .toast.show { transform: translateX(0); }
+        .toast.error { border-left-color: #ff4757; }
+        .toast.success { border-left-color: #2ecc71; }
+
+        /* ЭКРАН ВХОДА */
+        #auth-screen { 
+            position: fixed; inset: 0; 
+            background: linear-gradient(135deg, #4b6cb7 0%, #182848 100%);
+            display: flex; align-items: center; justify-content: center; z-index: 1000; 
+        }
+        .auth-card { 
+            background: white; padding: 40px; border-radius: var(--radius-lg); 
+            width: 100%; max-width: 320px; text-align: center; box-shadow: 0 20px 50px rgba(0,0,0,0.3);
+        }
+        .auth-card h2 { color: #182848; margin-top: 0; margin-bottom: 25px; }
+        .auth-card input { 
+            width: 100%; padding: 15px; margin: 8px 0; 
+            border: 1px solid #eee; border-radius: var(--radius-md); box-sizing: border-box; background: #f9f9f9;
+        }
+        .auth-card button { 
+            width: 100%; padding: 14px; border: none; border-radius: var(--radius-md); 
+            cursor: pointer; font-weight: bold; transition: 0.3s; margin-top: 10px;
+        }
+        #login-btn { background: var(--primary); color: white; font-size: 16px; }
+        
+        /* Кнопка создать (сделана меньше и в стиле войти) */
+        #reg-btn { 
+            background: #f1f3f5; color: #4b6cb7; font-size: 14px; 
+            border: 1.5px solid #4b6cb7; width: 80%; margin: 15px auto 0;
+        }
+        #login-btn:hover, #reg-btn:hover { opacity: 0.8; transform: scale(1.02); }
+
+        /* ИНТЕРФЕЙС ПРИЛОЖЕНИЯ */
+        #app { display: flex; height: 100vh; padding: 15px; box-sizing: border-box; gap: 15px; }
+        .sidebar { width: 300px; background: white; border-radius: var(--radius-lg); display: flex; flex-direction: column; box-shadow: var(--shadow); }
+        .sidebar-header { padding: 25px; border-bottom: 1px solid #f0f4f8; }
+        .my-id-val { background: #e1f5fe; color: var(--primary); padding: 5px 12px; border-radius: 12px; font-weight: bold; font-family: monospace; }
+        
+        .friends-list { flex: 1; overflow-y: auto; padding: 10px; }
+        .friend-item { padding: 15px; border-radius: var(--radius-md); cursor: pointer; margin-bottom: 8px; background: #fafafa; border: 1px solid #eee; transition: 0.2s; }
+        .friend-item:hover { background: #e3f2fd; transform: translateX(5px); }
+
+        .chat-window { flex: 1; background: white; border-radius: var(--radius-lg); display: flex; flex-direction: column; overflow: hidden; box-shadow: var(--shadow); }
+        #messages { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 10px; background: #f8f9fa; }
+        .msg { padding: 12px 18px; border-radius: 20px; max-width: 70%; line-height: 1.4; }
+        .msg.me { align-self: flex-end; background: var(--primary); color: white; border-bottom-right-radius: 4px; }
+        .msg.other { align-self: flex-start; background: #eee; border-bottom-left-radius: 4px; }
+
+        .input-area { padding: 20px; display: flex; gap: 10px; border-top: 1px solid #eee; align-items: center; }
+        .input-area input { flex: 1; padding: 15px 20px; border-radius: 30px; border: 1px solid #eee; outline: none; background: #f1f3f5; }
+        .input-area button { background: var(--primary); color: white; border: none; width: 52px; height: 52px; border-radius: 50%; cursor: pointer; font-size: 20px; }
+
+        #video-modal { position: fixed; inset: 0; background: rgba(0,0,0,0.95); display: none; flex-direction: column; align-items: center; justify-content: center; z-index: 2000; }
+        .video-wrap { display: flex; gap: 15px; width: 90%; max-width: 1000px; }
+        video { width: 50%; border-radius: 20px; background: #1a1a1a; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
+        
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+
+<div id="toast-container"></div>
+
+<div id="auth-screen">
+    <div class="auth-card">
+        <h2>Dirizhabl Air</h2>
+        <input type="email" id="email" placeholder="Электронная почта">
+        <input type="password" id="password" placeholder="Пароль (мин. 6 симв.)">
+        <button id="login-btn">Войти</button>
+        <button id="reg-btn">Создать аккаунт</button>
+    </div>
+</div>
+
+<div id="app">
+    <div class="sidebar">
+        <div class="sidebar-header">
+            <div style="font-size: 11px; color: #999; margin-bottom: 5px;">ВАШ ID:</div>
+            <div id="my-id-val" class="my-id-val">...</div>
+            <div style="display:flex; gap:8px; margin-top:20px;">
+                <input type="text" id="friend-id-input" placeholder="Введите ID друга" style="flex:1; padding:10px; border-radius:12px; border:1px solid #eee;">
+                <button id="add-friend-btn" style="background:var(--primary); color:white; border:none; border-radius:12px; width:45px; cursor:pointer; font-weight:bold;">+</button>
+            </div>
+        </div>
+        <div class="friends-list" id="friends-list"></div>
+    </div>
+
+    <div class="chat-window">
+        <div style="padding: 20px; border-bottom: 1px solid #f0f4f8; display:flex; justify-content:space-between; align-items:center;">
+            <b id="chat-title">Выберите друга</b>
+            <button id="call-btn" class="hidden" style="background:#2ecc71; color:white; border:none; padding:10px 20px; border-radius:15px; cursor:pointer; font-weight:bold;">📞 Звонок</button>
+        </div>
+        <div id="messages"></div>
+        <div class="input-area hidden" id="input-container">
+            <input type="text" id="msg-input" placeholder="Напишите сообщение...">
+            <button id="send-btn">➤</button>
+        </div>
+    </div>
+</div>
+
+<div id="video-modal">
+    <div class="video-wrap">
+        <video id="local-video" autoplay muted></video>
+        <video id="remote-video" autoplay></video>
+    </div>
+    <button onclick="location.reload()" style="margin-top:30px; padding:15px 40px; border-radius:30px; border:none; background:#ff4d4d; color:white; cursor:pointer; font-weight:bold;">Завершить вызов</button>
+</div>
+
+<script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/12.13.0/firebase-app.js";
+    import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged, sendEmailVerification } from "https://www.gstatic.com/firebasejs/12.13.0/firebase-auth.js";
+    import { getFirestore, doc, setDoc, getDoc, collection, addDoc, query, where, orderBy, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/12.13.0/firebase-firestore.js";
+
+    const firebaseConfig = {
+        apiKey: "AIzaSyBCpnM9CKpyEKk4S8UHv7v4qGcCdxpgxNc",
+        authDomain: "dirizhabl-7106a.firebaseapp.com",
+        projectId: "dirizhabl-7106a",
+        storageBucket: "dirizhabl-7106a.firebasestorage.app",
+        messagingSenderId: "772263087329",
+        appId: "1:772263087329:web:c645239510833db701fba0",
+        measurementId: "G-93DZ22BBFR"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+
+    let myShortId = '', currentChatFriend = null, peer;
+
+    // ФУНКЦИЯ УВЕДОМЛЕНИЙ
+    function showToast(message, type = 'info') {
+        const container = document.getElementById('toast-container');
+        const toast = document.createElement('div');
+        toast.className = `toast ${type}`;
+        toast.innerText = message;
+        container.appendChild(toast);
+        setTimeout(() => toast.classList.add('show'), 100);
+        setTimeout(() => {
+            toast.classList.remove('show');
+            setTimeout(() => toast.remove(), 500);
+        }, 4000);
+    }
+
+    // ВХОД
+    document.getElementById('login-btn').onclick = async () => {
+        const email = document.getElementById('email').value.trim();
+        const pass = document.getElementById('password').value;
+        if(!email || !pass) return showToast("Заполните все поля", "error");
+        
+        try {
+            await signInWithEmailAndPassword(auth, email, pass);
+            showToast("Успешный вход!", "success");
+        } catch (e) { 
+            if (e.code === 'auth/invalid-credential') {
+                showToast("Неверный логин или пароль", "error");
+            } else {
+                showToast(e.message, "error");
+            }
+        }
+    };
+
+    // РЕГИСТРАЦИЯ
+    document.getElementById('reg-btn').onclick = async () => {
+        const email = document.getElementById('email').value.trim();
+        const pass = document.getElementById('password').value;
+        if(pass.length < 6) return showToast("Пароль слишком короткий", "error");
+
+        try {
+            const res = await createUserWithEmailAndPassword(auth, email, pass);
+            await sendEmailVerification(res.user);
+            const newId = Math.random().toString(36).substring(2, 8).toUpperCase();
+            await setDoc(doc(db, "users", res.user.uid), { shortId: newId, email: email });
+            showToast("Аккаунт создан! Подтвердите почту", "success");
+        } catch (e) { 
+            if (e.code === 'auth/email-already-in-use') {
+                showToast("Эта почта уже занята!", "error");
+            } else {
+                showToast(e.message, "error");
+            }
+        }
+    };
+
+    onAuthStateChanged(auth, async (user) => {
+        if (user) {
+            const userDoc = await getDoc(doc(db, "users", user.uid));
+            if(userDoc.exists()) {
+                myShortId = userDoc.data().shortId;
+                document.getElementById('my-id-val').innerText = myShortId;
+                document.getElementById('auth-screen').style.display = 'none';
+                initPeer(myShortId);
+                loadFriends();
+            }
+        }
+    });
+
+    // PeerJS и Чат
+    function initPeer(id) {
+        peer = new Peer(id);
+        peer.on('call', async call => {
+            if(confirm("Вам звонят! Ответить?")) {
+                const stream = await navigator.mediaDevices.getUserMedia({video:true, audio:true});
+                document.getElementById('video-modal').style.display = 'flex';
+                document.getElementById('local-video').srcObject = stream;
+                call.answer(stream);
+                call.on('stream', rs => document.getElementById('remote-video').srcObject = rs);
+            }
+        });
+    }
+
+    document.getElementById('add-friend-btn').onclick = async () => {
+        const fId = document.getElementById('friend-id-input').value.trim();
+        if (fId && fId !== myShortId) {
+            await addDoc(collection(db, "friends"), { ownerId: myShortId, friendId: fId });
+            document.getElementById('friend-id-input').value = '';
+            showToast("Друг добавлен!");
+        }
+    };
+
+    function loadFriends() {
+        const q = query(collection(db, "friends"), where("ownerId", "==", myShortId));
+        onSnapshot(q, (snap) => {
+            const list = document.getElementById('friends-list');
+            list.innerHTML = '';
+            snap.forEach(d => {
+                const id = d.data().friendId;
+                const div = document.createElement('div');
+                div.className = 'friend-item';
+                div.innerText = "👤 ID: " + id;
+                div.onclick = () => openChat(id);
+                list.appendChild(div);
+            });
+        });
+    }
+
+    function openChat(id) {
+        currentChatFriend = id;
+        document.getElementById('chat-title').innerText = "Чат с " + id;
+        document.getElementById('input-container').classList.remove('hidden');
+        document.getElementById('call-btn').classList.remove('hidden');
+        loadMessages();
+    }
+
+    document.getElementById('send-btn').onclick = async () => {
+        const input = document.getElementById('msg-input');
+        const text = input.value.trim();
+        if (!text) return;
+        const roomId = [myShortId, currentChatFriend].sort().join('_');
+        await addDoc(collection(db, "chats"), { roomId, sender: myShortId, text, timestamp: serverTimestamp() });
+        input.value = ''; // Очистка поля
+    };
+
+    function loadMessages() {
+        const roomId = [myShortId, currentChatFriend].sort().join('_');
+        const q = query(collection(db, "chats"), where("roomId", "==", roomId), orderBy("timestamp", "asc"));
+        onSnapshot(q, (snap) => {
+            const box = document.getElementById('messages');
+            box.innerHTML = '';
+            snap.forEach(d => {
+                const data = d.data();
+                const div = document.createElement('div');
+                div.className = `msg ${data.sender === myShortId ? 'me' : 'other'}`;
+                div.innerText = data.text;
+                box.appendChild(div);
+            });
+            box.scrollTop = box.scrollHeight;
+        });
+    }
+
+    document.getElementById('call-btn').onclick = async () => {
+        const stream = await navigator.mediaDevices.getUserMedia({video:true, audio:true});
+        document.getElementById('video-modal').style.display = 'flex';
+        document.getElementById('local-video').srcObject = stream;
+        const call = peer.call(currentChatFriend, stream);
+        call.on('stream', rs => document.getElementById('remote-video').srcObject = rs);
+    };
+</script>
+</body>
+</html>
